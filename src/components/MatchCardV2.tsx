@@ -97,7 +97,7 @@ function OddsColumn({
         {label}
       </span>
       <span className="font-mono text-2xl font-semibold tabular-nums text-[var(--color-text-primary)]">
-        {odds.toFixed(2)}
+        {odds > 1 ? odds.toFixed(2) : "—"}
       </span>
       <span className="font-mono text-xs tabular-nums text-[var(--color-text-secondary)]">
         {probability}%

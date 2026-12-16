@@ -26,6 +26,8 @@ export interface MatchDetail {
   date: string;
   venue: string;
   prediction: string;
+  /** Cote réelle de l'issue prédite, si le bookmaker la fournit */
+  odds?: number;
   /** 0-100 */
   confidence: number;
   stability: string;
