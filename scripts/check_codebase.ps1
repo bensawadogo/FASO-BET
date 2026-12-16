@@ -65,7 +65,7 @@ Write-Host "$status Team logos: $logoCount files"
 
 Write-Host ""
 Write-Host "=== TypeScript Check ===" -ForegroundColor Cyan
-npx tsc --noEmit 2>&1 | Select-Object -Last 3
+pnpm typecheck 2>&1 | Select-Object -Last 3
 
 Write-Host ""
 Write-Host "=== Done ===" -ForegroundColor Green
