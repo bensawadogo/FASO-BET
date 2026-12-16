@@ -351,6 +351,9 @@ def public_stats(request):
         "model_version": "XGBoost + LightGBM + xG StatsBomb",
         "baseline_market": 53.87,
         "data_source": "real" if wc_total > 0 else "baseline",
+        # Champs lus par la landing (LandingStatsFetcher, StatsBar)
+        "total_users": User.objects.count(),
+        "win_rate": wc_accuracy,
     }
     try:
         cache.set(cache_key, data, 600)

@@ -12,7 +12,9 @@ os.environ.setdefault("DJANGO_DEBUG", "True")
 os.environ.setdefault("DATABASE_URL", "sqlite:///test_fasobet.db")
 os.environ.setdefault("CELERY_TASK_ALWAYS_EAGER", "True")
 os.environ.setdefault("CELERY_TASK_EAGER_PROPAGATES", "True")
-os.environ.setdefault("TESTING", "True")
+# make test-integration (FASOBET_INTEGRATION=1) : vraie base Postgres de la stack Docker
+if os.environ.get("FASOBET_INTEGRATION") != "1":
+    os.environ.setdefault("TESTING", "True")
 
 # Désactiver Sentry en test
 os.environ.setdefault("SENTRY_DSN", "")

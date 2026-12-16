@@ -50,6 +50,7 @@ class TestHealthEndpoint:
 class TestPredictEndpoint:
     """POST /predict — Pipeline IA complet (runPipeline côté frontend)."""
 
+    @pytest.mark.integration  # Postgres + modèles ML + API football : make test-integration
     async def test_predict_returns_required_fields(self, fastapi_client):
         response = await fastapi_client.post("/predict", json={})
         assert response.status_code == 200
@@ -89,6 +90,7 @@ class TestPredictEndpoint:
 class TestPipelineRun:
     """POST /pipeline/run — Exécution asynchrone du pipeline."""
 
+    @pytest.mark.integration  # Postgres + modèles ML + API football : make test-integration
     async def test_pipeline_run_returns_completed(self, fastapi_client):
         response = await fastapi_client.post("/pipeline/run", json={})
         assert response.status_code == 200
@@ -208,6 +210,7 @@ class TestCrossEndpointCoherence:
 class TestResponseFormats:
     """Les formats JSON sont compatibles avec les types TypeScript du frontend."""
 
+    @pytest.mark.integration  # Postgres + modèles ML + API football : make test-integration
     async def test_prediction_has_frontend_fields(self, fastapi_client):
         """Les champs correspondent à MatchCardPrediction dans MatchCard.tsx."""
         response = await fastapi_client.post("/predict", json={})
@@ -252,6 +255,7 @@ from api.models import Agent1Output
 class TestAgentIntegration:
     """Intégration entre les 3 agents (Collector → Statistician → Strategist)."""
 
+    @pytest.mark.integration  # Postgres + modèles ML + API football : make test-integration
     async def test_full_pipeline_chain(self, fastapi_client, mock_agent1_response, mock_prediction_response):
         """Le pipeline complet chaîne correctement les 3 agents."""
         # Patchs pour les 3 agents

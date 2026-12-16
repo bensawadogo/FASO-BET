@@ -42,6 +42,7 @@ class TestHealth:
 
 @pytest.mark.asyncio
 class TestPrediction:
+    @pytest.mark.integration  # Postgres + modèles ML + API football : make test-integration
     async def test_predict_no_options(self, client):
         """POST /predict sans options retourne les prédictions démo."""
         response = await client.post("/predict", json={})
@@ -52,6 +53,7 @@ class TestPrediction:
         assert "combos" in data
         assert len(data["combos"]) >= 1
 
+    @pytest.mark.integration  # Postgres + modèles ML + API football : make test-integration
     async def test_predict_with_date(self, client):
         """POST /predict avec une date spécifique."""
         response = await client.post("/predict", json={"date": "2025-12-25"})
@@ -59,6 +61,7 @@ class TestPrediction:
         data = response.json()
         assert len(data["predictions"]) > 0
 
+    @pytest.mark.integration  # Postgres + modèles ML + API football : make test-integration
     async def test_predict_with_leagues(self, client):
         """POST /predict avec des ligues spécifiques."""
         response = await client.post("/predict", json={"leagues": [61, 39]})
@@ -69,6 +72,7 @@ class TestPrediction:
 
 @pytest.mark.asyncio
 class TestCollector:
+    @pytest.mark.integration  # Postgres + modèles ML + API football : make test-integration
     async def test_collect_matches(self, client):
         """POST /matches/collect retourne les matchs collectés."""
         response = await client.post("/matches/collect", json={})
@@ -137,6 +141,7 @@ class TestPipelineStatus:
         response = await client.get("/pipeline/status/test-123")
         assert response.status_code in (501, 200)  # 501 si pas Celery, 200 si fallback
 
+    @pytest.mark.integration  # Postgres + modèles ML + API football : make test-integration
     async def test_pipeline_async_no_celery(self, client):
         """POST /pipeline/run sans Celery exécute le pipeline en synchrone."""
         response = await client.post("/pipeline/run", json={})
@@ -162,6 +167,7 @@ class TestCacheMetrics:
 class TestEndToEnd:
     """Test d'intégration cross-service complet."""
 
+    @pytest.mark.integration  # Postgres + modèles ML + API football : make test-integration
     async def test_pipeline_then_health(self, client):
         """Exécute le pipeline puis vérifie que le service répond toujours."""
         # Étape 1 : Lancer le pipeline

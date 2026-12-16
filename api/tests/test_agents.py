@@ -290,6 +290,7 @@ class TestRiskGate:
 # ─── Pipeline end-to-end ────────────────────────────────────
 
 class TestPipelineDeterministic:
+    @pytest.mark.integration  # Postgres + modèles ML + API football : make test-integration
     @pytest.mark.asyncio
     async def test_full_pipeline_with_demo_data(self):
         """Teste le pipeline complet avec les données démo."""

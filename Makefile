@@ -27,6 +27,7 @@ help:
 	@echo "  🧪 Tests :"
 	@echo "    make test          - Tests unitaires + API"
 	@echo "    make test-unit     - Tests unitaires uniquement"
+	@echo "    make test-integration - Tests d'intégration (stack Docker)"
 	@echo "    make test-api      - Tests API FastAPI"
 	@echo ""
 	@echo "  🩺 Sante :"
@@ -90,17 +91,20 @@ postgres:
 
 # ─── Tests ─────────────────────────────────────────────
 
-test: test-unit test-api
-	python -m pytest api/tests/ -v --tb=short --ignore=api/tests/test_health.py 2>&1 | tail -5
-	@echo "✅ Tests unitaires OK"
-	python -m pytest api/tests/test_health.py -v --tb=short 2>&1 | tail -5
-	@echo "✅ Tests API OK"
+test: test-unit
 
+# Tests unitaires : sans Postgres, sans modèles ML, sans réseau (ce que lance la CI)
 test-unit:
-	python -m pytest api/tests/ -v --tb=short 2>&1 | tail -5
+	python -m pytest api/tests/ -m "not integration" --tb=short
+
+# Tests d'intégration : dans la stack Docker (Postgres, ml/models, clés API du .env)
+#   docker compose up -d
+#   make test-integration
+test-integration:
+	docker compose exec -e FASOBET_INTEGRATION=1 fastapi python -m pytest api/tests/ -m integration --tb=short
 
 test-api:
-	python -m pytest api/tests/test_health.py -v --tb=short 2>&1 | tail -5
+	python -m pytest api/tests/test_health.py -m "not integration" --tb=short
 
 # ─── Sante ─────────────────────────────────────────────
 
