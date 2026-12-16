@@ -10,6 +10,10 @@ const nextConfig = {
     formats: ['image/avif', 'image/webp'],
     minimumCacheTTL: 86400,
     unoptimized: false,
+    // Drapeaux des sélections nationales (src/lib/country-flags.ts)
+    remotePatterns: [
+      { protocol: 'https', hostname: 'flagcdn.com', pathname: '/**' },
+    ],
   },
 
   experimental: {
