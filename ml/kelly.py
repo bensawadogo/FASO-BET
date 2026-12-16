@@ -5,6 +5,13 @@ Module pour FasoBet : mise responsable basée sur la valeur mathématique.
 
 from __future__ import annotations
 
+from typing import Optional, Sequence
+
+from api.lib.odds import DEFAULT_METHOD, devig
+
+# Au-delà de 15 points d'écart avec le marché, le modèle se trompe plus souvent que le marché.
+MAX_MODEL_MARKET_GAP = 0.15
+
 
 def kelly_fraction(
     prob_model: float,
@@ -39,14 +46,43 @@ def kelly_fraction(
     return min(f_fractional, 0.05)
 
 
+def _market_context(prob_model: float, odds_decimal: float,
+                    market_odds: Optional[Sequence[float]],
+                    outcome_index: Optional[int]) -> dict:
+    """Probabilité équitable (sans marge, méthode de Shin) et EV — bloc 2."""
+    ctx: dict = {"ev": round(prob_model * odds_decimal - 1.0, 4)} if odds_decimal > 1 else {}
+    if not market_odds or outcome_index is None:
+        return ctx
+    try:
+        fair = devig(market_odds, DEFAULT_METHOD)
+        fair_prob = fair.probabilities[outcome_index]
+    except (ValueError, IndexError):
+        return ctx
+    gap = prob_model - fair_prob
+    ctx.update({
+        "fair_prob": round(fair_prob, 4),
+        "market_margin": round(fair.margin, 4),
+        "edge_vs_fair": round(gap, 4),
+        "devig_method": fair.method,
+        "model_market_gap_warning": gap > MAX_MODEL_MARKET_GAP,
+    })
+    return ctx
+
+
 def stake_recommendation(
     prob_model: float,
     odds_decimal: float,
     bankroll: float,
     currency: str = "FCFA",
+    market_odds: Optional[Sequence[float]] = None,
+    outcome_index: Optional[int] = None,
 ) -> dict:
     """
     Retourne une recommandation de mise complète avec avertissements.
+
+    market_odds / outcome_index (optionnels) : cotes du marché complet
+    (ex. [domicile, nul, extérieur]) et position de l'issue jouée. Ajoutent
+    fair_prob, market_margin, edge_vs_fair et ev sans changer les autres champs.
     """
     b = odds_decimal - 1
     implied_prob = round(1.0 / odds_decimal, 4) if odds_decimal > 0 else 0.0
@@ -58,8 +94,11 @@ def stake_recommendation(
 
     MIN_STAKE = 100  # FCFA
 
+    market = _market_context(prob_model, odds_decimal, market_odds, outcome_index)
+
     if stake < MIN_STAKE:
         return {
+            **market,
             "recommended_stake": 0,
             "fraction_bankroll": 0,
             "edge": edge,
@@ -69,6 +108,7 @@ def stake_recommendation(
         }
 
     return {
+        **market,
         "recommended_stake": int(stake),
         "fraction_bankroll": round(fraction * 100, 2),
         "edge": edge,

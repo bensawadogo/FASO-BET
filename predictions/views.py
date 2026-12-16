@@ -19,6 +19,9 @@ from api.lib.internal_auth import validate_internal_key
 from .models import Sport, Team, Match, UserProfile, FeatureFlag, Alert, PredictionResult, MatchFeatures, InternationalMatch, InternationalFeatures
 from ml.kelly import stake_recommendation as kelly_stake
 
+# Position de chaque issue dans le marché 1X2 [domicile, nul, extérieur]
+_OUTCOME_INDEX = {"HOME": 0, "DRAW": 1, "AWAY": 2}
+
 from api.lib.poisson import prob_btts, prob_over_25, prob_1x2, compute_lambdas, compute_over_under, compute_double_chance, compute_draw_no_bet, compute_top_scores
 from .serializers import (
     UserSerializer, SportSerializer, TeamSerializer,
@@ -512,7 +515,11 @@ def predictions_today(request):
             # Kelly Criterion — recommandation de mise
             odds_map = {"HOME": o_h, "DRAW": o_d, "AWAY": o_a}
             bookmaker_odds = odds_map.get(pred_label, 2.5)
-            stake_rec = kelly_stake(model_prob, bookmaker_odds, default_bankroll)
+            stake_rec = kelly_stake(
+                model_prob, bookmaker_odds, default_bankroll,
+                market_odds=[o_h, o_d, o_a],
+                outcome_index=_OUTCOME_INDEX.get(pred_label),
+            )
             
             # Poisson markets (btts, over_2_5, double_chance)
             if is_wc and intl_models_loaded:
@@ -647,7 +654,11 @@ def predictions_today(request):
                     
                     odds_map = {"HOME": o_h, "DRAW": o_d, "AWAY": o_a}
                     bookmaker_odds = odds_map.get(pred_label, 2.5)
-                    stake_rec = kelly_stake(model_prob, bookmaker_odds, default_bankroll)
+                    stake_rec = kelly_stake(
+                        model_prob, bookmaker_odds, default_bankroll,
+                        market_odds=[o_h, o_d, o_a],
+                        outcome_index=_OUTCOME_INDEX.get(pred_label),
+                    )
                     
                     probs_dict = {labels[i]: round(float(ens[i]), 4) for i in range(len(labels))}
                     
@@ -775,7 +786,11 @@ def stake_recommendation(request, match_id):
     bookmaker_odds = odds_map.get(pred_label, 2.5)
 
     # Kelly
-    rec = kelly_stake(model_prob, bookmaker_odds, bankroll)
+    rec = kelly_stake(
+        model_prob, bookmaker_odds, bankroll,
+        market_odds=[o_h, o_d, o_a],
+        outcome_index=_OUTCOME_INDEX.get(pred_label),
+    )
 
     return Response({
         "match_id": match.id,
@@ -786,6 +801,10 @@ def stake_recommendation(request, match_id):
         "bookmaker_odds": bookmaker_odds,
         "implied_prob": rec["implied_prob"],
         "edge": rec["edge"],
+        "ev": rec.get("ev"),
+        "fair_prob": rec.get("fair_prob"),
+        "market_margin": rec.get("market_margin"),
+        "model_market_gap_warning": rec.get("model_market_gap_warning", False),
         "recommended_stake": rec["recommended_stake"],
         "fraction_bankroll": rec["fraction_bankroll"],
         "currency": "FCFA",
