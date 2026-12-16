@@ -47,6 +47,8 @@ def test_round_stake_to_100_fcfa():
     assert round_stake(1_234) == 1_200
     assert round_stake(99) == 0
     assert round_stake(100) == 100
+    # Kelly 1/4 de p=0.6 à 2.0 vaut 0.04999999999999999 en flottant
+    assert round_stake(kelly_fraction(0.6, 2.0, 0.25) * 100_000) == 5_000
 
 
 def test_daily_stop_loss():

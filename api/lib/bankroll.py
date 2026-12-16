@@ -83,7 +83,8 @@ def kelly_fraction(prob: float, odds: float, multiplier: float) -> float:
 
 def round_stake(amount: float, limits: RiskLimits = DEFAULT_LIMITS) -> int:
     """Arrondi vers le bas au pas (100 FCFA) ; 0 si sous la mise minimale."""
-    stake = int(amount // limits.stake_step) * limits.stake_step
+    # 1e-6 absorbe les erreurs d'arrondi des flottants (4999.999... -> 5000)
+    stake = int((amount + 1e-6) // limits.stake_step) * limits.stake_step
     return stake if stake >= limits.min_stake else 0
 
 
