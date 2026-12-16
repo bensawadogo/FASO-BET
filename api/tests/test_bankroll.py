@@ -157,3 +157,24 @@ def test_views_daily_limits_reduce_total_exposure():
     total = sum(r["stake_recommendation"]["recommended_stake"] for r in results)
     assert total <= 15_000
     assert all("risk_note" in r["stake_recommendation"] for r in results)
+
+
+def test_collector_never_persists_estimated_odds(monkeypatch):
+    """Les cotes par défaut du collecteur ne doivent pas devenir des cotes en base."""
+    import asyncio
+
+    from api.agents import agent1_collector
+    from api.agents.agent1_collector import AgentCollector, default_odds
+    from api.models import MatchType, VerifiedMatch
+
+    saved = []
+    import api.db.repositories as repos
+    monkeypatch.setattr(repos, "save_match", lambda payload: saved.append(payload) or len(saved))
+
+    def vm(source):
+        return VerifiedMatch(id=f"m_{source}", home="A", away="B", competition="L", date="2026-12-20T18:00:00Z",
+                             match_type=MatchType.CLUB_OFFICIAL, odds=default_odds(), odds_source=source)
+
+    asyncio.run(AgentCollector()._persist_to_django([vm("Estimation"), vm("TheOddsAPI")]))
+    assert saved[0]["odds_home"] is None and saved[0]["odds_away"] is None
+    assert saved[1]["odds_home"] == agent1_collector.DEFAULT_HOME_WIN
