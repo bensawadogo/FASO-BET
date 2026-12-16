@@ -6,6 +6,9 @@ La version TypeScript (src/lib/poisson.ts) est un miroir et doit rester alignée
 from __future__ import annotations
 
 import math
+from typing import Optional
+
+from api.lib.dixon_coles import clamp_rho, configured_rho, tau
 
 # Nombre maximum de buts simulés (au-delà, probabilité négligeable)
 MAX_GOALS = 10
@@ -14,6 +17,19 @@ MAX_GOALS = 10
 def poisson_pmf(k: int, lam: float) -> float:
     """Probabilité d'exactement k buts avec une moyenne lam (xG)."""
     return math.exp(-lam) * (lam ** k) / math.factorial(k)
+
+
+def score_prob(i: int, j: int, lambda_home: float, lambda_away: float,
+               rho: Optional[float] = None) -> float:
+    """P(score i-j) : Poisson indépendant, corrigé par Dixon-Coles si rho != 0.
+
+    rho=None utilise FASOBET_DC_RHO (0 par défaut, donc Poisson classique).
+    """
+    p = poisson_pmf(i, lambda_home) * poisson_pmf(j, lambda_away)
+    r = configured_rho() if rho is None else rho
+    if r and i <= 1 and j <= 1:
+        p *= tau(i, j, lambda_home, lambda_away, clamp_rho(r, lambda_home, lambda_away))
+    return p
 
 
 def compute_lambdas(
@@ -47,7 +63,7 @@ def compute_lambdas(
     return max(0.1, lambda_home), max(0.1, lambda_away)
 
 
-def prob_1x2(lambda_home: float, lambda_away: float) -> dict[str, float]:
+def prob_1x2(lambda_home: float, lambda_away: float, rho: Optional[float] = None) -> dict[str, float]:
     """Calcule les probabilités 1X2 via somme de Poisson.
     
     Returns:
@@ -59,7 +75,7 @@ def prob_1x2(lambda_home: float, lambda_away: float) -> dict[str, float]:
 
     for i in range(MAX_GOALS):
         for j in range(MAX_GOALS):
-            p = poisson_pmf(i, lambda_home) * poisson_pmf(j, lambda_away)
+            p = score_prob(i, j, lambda_home, lambda_away, rho)
             if i > j:
                 prob_home += p
             elif i == j:
@@ -76,35 +92,34 @@ def prob_1x2(lambda_home: float, lambda_away: float) -> dict[str, float]:
     return {"home": prob_home, "draw": prob_draw, "away": prob_away}
 
 
-def prob_over_25(lambda_home: float, lambda_away: float) -> float:
+def prob_over_25(lambda_home: float, lambda_away: float, rho: Optional[float] = None) -> float:
     """Probabilité que le total de buts dépasse 2.5."""
     prob = 0.0
     for i in range(MAX_GOALS):
         for j in range(MAX_GOALS):
             if i + j > 2:
-                prob += poisson_pmf(i, lambda_home) * poisson_pmf(j, lambda_away)
+                prob += score_prob(i, j, lambda_home, lambda_away, rho)
     return min(1.0, prob)
 
 
-def prob_btts(lambda_home: float, lambda_away: float) -> float:
+def prob_btts(lambda_home: float, lambda_away: float, rho: Optional[float] = None) -> float:
     """Probabilité que les deux équipes marquent (Both Teams To Score)."""
     prob = 0.0
     for i in range(MAX_GOALS):
         for j in range(MAX_GOALS):
             if i > 0 and j > 0:
-                prob += poisson_pmf(i, lambda_home) * poisson_pmf(j, lambda_away)
+                prob += score_prob(i, j, lambda_home, lambda_away, rho)
     return min(1.0, prob)
 
 def compute_over_under(lambda_home: float, lambda_away: float,
-                        threshold: float) -> dict:
+                        threshold: float, rho: Optional[float] = None) -> dict:
     """Retourne P(total buts > threshold) et P(total buts < threshold)."""
     max_goals = 10
     p_over = 0.0
     for h in range(max_goals):
         for a in range(max_goals):
             if h + a > threshold:
-                p_over += (poisson_pmf(h, lambda_home) *
-                          poisson_pmf(a, lambda_away))
+                p_over += score_prob(h, a, lambda_home, lambda_away, rho)
     return {
         "over": round(p_over, 4),
         "under": round(1 - p_over, 4)
@@ -130,14 +145,13 @@ def compute_draw_no_bet(prob_home: float, prob_away: float) -> dict:
     }
 
 def compute_top_scores(lambda_home: float, lambda_away: float,
-                        top_n: int = 3) -> list:
+                        top_n: int = 3, rho: Optional[float] = None) -> list:
     """Retourne les top_n scores exacts les plus probables."""
     max_goals = 6
     scores = []
     for h in range(max_goals):
         for a in range(max_goals):
-            p = (poisson_pmf(h, lambda_home) *
-                 poisson_pmf(a, lambda_away))
+            p = score_prob(h, a, lambda_home, lambda_away, rho)
             scores.append({"score": f"{h}-{a}", "probability": round(p, 4)})
     scores.sort(key=lambda x: x["probability"], reverse=True)
     return scores[:top_n]
