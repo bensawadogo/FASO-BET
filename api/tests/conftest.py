@@ -38,6 +38,8 @@ test_settings = {
         'api',
     ],
     'SECRET_KEY': 'test-key',
+    'USE_TZ': True,
+    'TIME_ZONE': 'Europe/Paris',
     'DEBUG': True,
     'ROOT_URLCONF': 'sportpred.urls',
     'CELERY_TASK_ALWAYS_EAGER': True,
@@ -55,7 +57,16 @@ if not settings.configured:
 
 @pytest.fixture(scope="session", autouse=True)
 def django_migrate_once():
+    """Base de test neuve à chaque session, migrée une seule fois."""
+    from django.db import connections
+
+    db_name = settings.DATABASES["default"]["NAME"]
+    connections.close_all()
+    if db_name and db_name not in (":memory:", "") and os.path.exists(db_name):
+        os.remove(db_name)
     call_command("migrate", verbosity=0)
+    yield
+    connections.close_all()
 
 
 @pytest.fixture
@@ -105,29 +116,28 @@ def mock_prediction_response():
     }
 
 
+# Tables remplies par migrate : on les garde entre les tests.
+_KEEP_TABLES = {"django_migrations", "django_content_type", "auth_permission"}
+
+
 @pytest.fixture(autouse=True)
 def flush_db():
-    """Reset DB between tests without re-running post-migrate handlers.
+    """Vide les tables de données après chaque test, sans toucher au schéma.
 
-    Rationale:
-    - `call_command('flush')` and repeated `migrate` can trigger fragile
-      post-migrate handlers (UNIQUE constraints, contenttypes/permissions).
-    - We instead delete the sqlite file and re-migrate at *session* scope.
-
-    Note: deleting the file here is safe because we re-run migrate only once
-    per test session.
+    L'ancienne version supprimait le fichier sqlite avant chaque test alors
+    que la connexion restait ouverte sur le fichier migré : Django écrivait
+    dans un fichier supprimé ("attempt to write a readonly database",
+    "no such table"). Une transaction annulée ne convient pas non plus :
+    certaines vues appellent close_old_connections(), qui ferme la connexion
+    au milieu d'une transaction.
     """
-    db_name = settings.DATABASES["default"]["NAME"]
-    if db_name and db_name not in (":memory:", ""):
-        try:
-            import os as _os
-            if _os.path.exists(db_name):
-                _os.remove(db_name)
-        except Exception:
-            pass
+    from django.db import connection
 
-    # No additional migrate here; handled by django_migrate_once().
-
-
-
-
+    yield
+    connection.ensure_connection()
+    tables = [t for t in connection.introspection.table_names() if t not in _KEEP_TABLES]
+    with connection.cursor() as cursor:
+        cursor.execute("PRAGMA foreign_keys = OFF")
+        for table in tables:
+            cursor.execute(f'DELETE FROM "{table}"')
+        cursor.execute("PRAGMA foreign_keys = ON")
