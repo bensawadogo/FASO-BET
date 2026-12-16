@@ -127,11 +127,14 @@ class AgentCollector:
                         if bookmakers:
                             outcomes = bookmakers[0]["markets"][0]["outcomes"]
                             odds_map = {o["name"]: o["price"] for o in outcomes}
-                            odds_lookup[(home.lower(), away.lower())] = {
-                                "home_win": odds_map.get(home, DEFAULT_HOME_WIN),
-                                "draw": odds_map.get("Draw", DEFAULT_DRAW),
-                                "away_win": odds_map.get(away, DEFAULT_AWAY_WIN),
-                            }
+                            # Les 3 cotes doivent venir du bookmaker : pas de
+                            # mélange avec des valeurs par défaut.
+                            if all(k in odds_map for k in (home, "Draw", away)):
+                                odds_lookup[(home.lower(), away.lower())] = {
+                                    "home_win": odds_map[home],
+                                    "draw": odds_map["Draw"],
+                                    "away_win": odds_map[away],
+                                }
                     if odds_events:
                         logger.info(f"[Agent1] {len(odds_events)} cotes récupérées pour {comp_name} ({sport_key})")
                 except Exception as e:
@@ -174,6 +177,7 @@ class AgentCollector:
         from api.db.repositories import save_match
 
         for match in matches:
+            has_real = bool(match.odds) and match.odds_source != "Estimation"
             payload = {
                 "external_id": match.id, # C'est l'ID string d'origine
                 "home_team": match.home,
@@ -183,9 +187,11 @@ class AgentCollector:
                 "competition": match.competition,
                 "kickoff_utc": match.date,
                 "status": "upcoming",
-                "odds_home": match.odds.home_win if match.odds else None,
-                "odds_draw": match.odds.draw if match.odds else None,
-                "odds_away": match.odds.away_win if match.odds else None,
+                # Cotes "Estimation" (valeurs par défaut) jamais enregistrées comme
+                # vraies cotes : sans cotes réelles, pas de mise (choix de Ben, 16/12/2026).
+                "odds_home": match.odds.home_win if has_real else None,
+                "odds_draw": match.odds.draw if has_real else None,
+                "odds_away": match.odds.away_win if has_real else None,
             }
             # save_match retourne maintenant l'ID entier du match en BDD
             db_match_id = await asyncio.to_thread(save_match, payload)

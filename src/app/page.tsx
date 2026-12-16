@@ -175,17 +175,17 @@ export default function HomePage() {
         date={p.match_date || "2026-06-18"}
         homeTeam={{
           name: p.home_team,
-          odds: p.odds_home ?? 2.5,
+          odds: p.odds_home ?? 0,
           probability: Math.round((p.probabilities?.HOME ?? 0.33) * 100),
           flagUrl: homeLogo,
         }}
         draw={{
-          odds: p.odds_draw ?? 3.2,
+          odds: p.odds_draw ?? 0,
           probability: Math.round((p.probabilities?.DRAW ?? 0.34) * 100),
         }}
         awayTeam={{
           name: p.away_team,
-          odds: p.odds_away ?? 2.8,
+          odds: p.odds_away ?? 0,
           probability: Math.round((p.probabilities?.AWAY ?? 0.33) * 100),
           flagUrl: awayLogo,
         }}
@@ -204,7 +204,9 @@ export default function HomePage() {
           if (inCoupon) {
             couponStore.remove(matchId);
           } else {
-            const predOdds = predOutcome === "home" ? (p.odds_home ?? 2.5) : predOutcome === "away" ? (p.odds_away ?? 2.8) : (p.odds_draw ?? 3.2);
+            const predOdds = predOutcome === "home" ? p.odds_home : predOutcome === "away" ? p.odds_away : p.odds_draw;
+            // Pas de vraies cotes : on n'ajoute pas au coupon (cote combinée fausse)
+            if (p.odds_available === false || typeof predOdds !== "number" || predOdds <= 1) return;
             couponStore.add({
               id: matchId,
               homeTeam: p.home_team,

@@ -18,9 +18,63 @@ import os
 from api.lib.internal_auth import validate_internal_key
 from .models import Sport, Team, Match, UserProfile, FeatureFlag, Alert, PredictionResult, MatchFeatures, InternationalMatch, InternationalFeatures
 from ml.kelly import stake_recommendation as kelly_stake
+from api.lib.bankroll import BetCandidate, allocate_stakes, has_real_odds, no_odds_recommendation
 
 # Position de chaque issue dans le marché 1X2 [domicile, nul, extérieur]
 _OUTCOME_INDEX = {"HOME": 0, "DRAW": 1, "AWAY": 2}
+
+
+def _value_and_stake(odds_home, odds_draw, odds_away, pred_label, model_prob, bankroll):
+    """Cotes, value bet et mise pour l'issue prédite (blocs 2 et 3).
+
+    Sans vraies cotes (choix de Ben, 16/12/2026) : pas de cotes inventées,
+    pas de value bet, pas de mise. La prédiction reste affichée.
+    Retourne (o_h, o_d, o_a, value_bet, market_prob, stake_rec).
+    """
+    if not has_real_odds(odds_home, odds_draw, odds_away):
+        return None, None, None, False, None, no_odds_recommendation()
+    o_h, o_d, o_a = float(odds_home), float(odds_draw), float(odds_away)
+    odds_map = {"HOME": o_h, "DRAW": o_d, "AWAY": o_a}
+    bookmaker_odds = odds_map.get(pred_label)
+    if bookmaker_odds is None:
+        return o_h, o_d, o_a, False, None, no_odds_recommendation()
+    market_prob = 1.0 / bookmaker_odds
+    value_bet = model_prob > market_prob * 1.05
+    stake_rec = kelly_stake(
+        model_prob, bookmaker_odds, bankroll,
+        market_odds=[o_h, o_d, o_a],
+        outcome_index=_OUTCOME_INDEX.get(pred_label),
+    )
+    stake_rec.setdefault("odds_available", True)
+    return o_h, o_d, o_a, value_bet, market_prob, stake_rec
+
+
+def _apply_daily_risk_limits(results, bankroll):
+    """Bloc 3 : plafonne l'exposition totale du jour (api.lib.bankroll.allocate_stakes)."""
+    candidates = []
+    for r in results:
+        rec = r.get("stake_recommendation") or {}
+        if not rec.get("recommended_stake"):
+            continue
+        label = r.get("prediction")
+        odds = {"HOME": r.get("odds_home"), "DRAW": r.get("odds_draw"), "AWAY": r.get("odds_away")}.get(label)
+        prob = (r.get("probabilities") or {}).get(label)
+        if odds is None or prob is None:
+            continue
+        candidates.append(BetCandidate(id=str(r.get("id")), prob=float(prob), odds=odds,
+                                       label=f"{r.get('home_team')} - {r.get('away_team')}"))
+    if not candidates:
+        return
+    by_id = {row["id"]: row for row in allocate_stakes(candidates, bankroll)}
+    for r in results:
+        row = by_id.get(str(r.get("id")))
+        if not row:
+            continue
+        rec = r["stake_recommendation"]
+        rec["recommended_stake"] = row["stake"]
+        rec["fraction_bankroll"] = row["fraction"]
+        if row["reason"]:
+            rec["risk_note"] = row["reason"]
 
 from api.lib.poisson import prob_btts, prob_over_25, prob_1x2, compute_lambdas, compute_over_under, compute_double_chance, compute_draw_no_bet, compute_top_scores
 from .serializers import (
@@ -365,7 +419,18 @@ def public_stats(request):
 @permission_classes([AllowAny])
 def predictions_today(request):
     """Production predictions endpoint with caching"""
-    cache_key = "predictions_today"
+    # Bankroll par défaut (utilisateur connecté ou 10000 FCFA)
+    default_bankroll = 10000.0
+    if request.user and request.user.is_authenticated:
+        try:
+            profile = UserProfile.objects.get(user=request.user)
+            default_bankroll = float(profile.bankroll_current or 10000)
+        except UserProfile.DoesNotExist:
+            pass
+
+    # Les mises dépendent de la bankroll : une entrée de cache par bankroll,
+    # sinon un utilisateur recevait les montants calculés pour un autre.
+    cache_key = f"predictions_today:{int(default_bankroll)}"
     cached_data = cache.get(cache_key)
     if cached_data:
         return Response(cached_data)
@@ -395,15 +460,6 @@ def predictions_today(request):
         match_date__gte=today
     ).order_by('match_date')
     
-    # Bankroll par défaut (utilisateur connecté ou 10000 FCFA)
-    default_bankroll = 10000.0
-    if request.user and request.user.is_authenticated:
-        try:
-            profile = UserProfile.objects.get(user=request.user)
-            default_bankroll = float(profile.bankroll_current or 10000)
-        except UserProfile.DoesNotExist:
-            pass
-
     results = []
     seen_matches = set()  # Pour éviter les doublons
     
@@ -503,22 +559,9 @@ def predictions_today(request):
             pred_label = ml_result["prediction"]
             model_prob = ml_result["probabilities"][pred_label]
             
-            o_h = match.odds_home or 2.5
-            o_d = match.odds_draw or 3.2
-            o_a = match.odds_away or 2.8
-            
-            market_probs = {"HOME": 1.0/o_h, "DRAW": 1.0/o_d, "AWAY": 1.0/o_a}
-            market_prob = market_probs.get(pred_label, 0.33)
-            
-            value_bet = model_prob > market_prob * 1.05
-
-            # Kelly Criterion — recommandation de mise
-            odds_map = {"HOME": o_h, "DRAW": o_d, "AWAY": o_a}
-            bookmaker_odds = odds_map.get(pred_label, 2.5)
-            stake_rec = kelly_stake(
-                model_prob, bookmaker_odds, default_bankroll,
-                market_odds=[o_h, o_d, o_a],
-                outcome_index=_OUTCOME_INDEX.get(pred_label),
+            o_h, o_d, o_a, value_bet, market_prob, stake_rec = _value_and_stake(
+                match.odds_home, match.odds_draw, match.odds_away,
+                pred_label, model_prob, default_bankroll,
             )
             
             # Poisson markets (btts, over_2_5, double_chance)
@@ -578,6 +621,7 @@ def predictions_today(request):
                 "odds_home": o_h,
                 "odds_draw": o_d,
                 "odds_away": o_a,
+                "odds_available": o_h is not None,
                 "value_explanation": f"Probabilité modèle ({model_prob:.0%}) > probabilité implicite cote ({market_prob:.0%})" if value_bet else "",
                 "stake_recommendation": stake_rec,
                 "markets": {
@@ -644,20 +688,9 @@ def predictions_today(request):
                     pred_label = labels[idx]
                     model_prob = float(ens[idx])
                     
-                    o_h = match.odds_home or 2.5
-                    o_d = match.odds_draw or 3.2
-                    o_a = match.odds_away or 2.8
-                    
-                    market_probs = {"HOME": 1.0/o_h, "DRAW": 1.0/o_d, "AWAY": 1.0/o_a}
-                    market_prob = market_probs.get(pred_label, 0.33)
-                    value_bet = model_prob > market_prob * 1.05
-                    
-                    odds_map = {"HOME": o_h, "DRAW": o_d, "AWAY": o_a}
-                    bookmaker_odds = odds_map.get(pred_label, 2.5)
-                    stake_rec = kelly_stake(
-                        model_prob, bookmaker_odds, default_bankroll,
-                        market_odds=[o_h, o_d, o_a],
-                        outcome_index=_OUTCOME_INDEX.get(pred_label),
+                    o_h, o_d, o_a, value_bet, market_prob, stake_rec = _value_and_stake(
+                        match.odds_home, match.odds_draw, match.odds_away,
+                        pred_label, model_prob, default_bankroll,
                     )
                     
                     probs_dict = {labels[i]: round(float(ens[i]), 4) for i in range(len(labels))}
@@ -687,6 +720,7 @@ def predictions_today(request):
                         "odds_home": o_h,
                         "odds_draw": o_d,
                         "odds_away": o_a,
+                        "odds_available": o_h is not None,
                         "value_explanation": f"Probabilité modèle ({model_prob:.0%}) > probabilité implicite cote ({market_prob:.0%})" if value_bet else "",
                         "stake_recommendation": stake_rec,
                         "markets": {
@@ -707,6 +741,8 @@ def predictions_today(request):
                     continue
     except Exception:
         pass
+
+    _apply_daily_risk_limits(results, default_bankroll)
 
     data = {
         "generated_at": timezone.now().isoformat(),
@@ -779,18 +815,11 @@ def stake_recommendation(request, match_id):
     model_prob = ml_result["probabilities"][pred_label]
 
     # Cote correspondante à la prédiction
-    o_h = float(match.odds_home or 2.5)
-    o_d = float(match.odds_draw or 3.2)
-    o_a = float(match.odds_away or 2.8)
-    odds_map = {"HOME": o_h, "DRAW": o_d, "AWAY": o_a}
-    bookmaker_odds = odds_map.get(pred_label, 2.5)
-
-    # Kelly
-    rec = kelly_stake(
-        model_prob, bookmaker_odds, bankroll,
-        market_odds=[o_h, o_d, o_a],
-        outcome_index=_OUTCOME_INDEX.get(pred_label),
+    o_h, o_d, o_a, _, _, rec = _value_and_stake(
+        match.odds_home, match.odds_draw, match.odds_away,
+        pred_label, model_prob, bankroll,
     )
+    bookmaker_odds = {"HOME": o_h, "DRAW": o_d, "AWAY": o_a}.get(pred_label)
 
     return Response({
         "match_id": match.id,
@@ -810,6 +839,8 @@ def stake_recommendation(request, match_id):
         "currency": "FCFA",
         "kelly_type": rec.get("kelly_type", "1/4 Kelly (conservateur)"),
         "warning": rec.get("warning", ""),
+        "odds_available": rec.get("odds_available", True),
+        "reason": rec.get("reason"),
     })
 
 

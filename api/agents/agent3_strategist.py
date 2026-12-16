@@ -357,13 +357,17 @@ class AgentStrategist:
         model_prob = ml_result["probabilities"][pred_label]
         
         # Récupérer les cotes pour le calcul de value
-        o_h = features.get('odds_home') or 2.5
-        o_d = features.get('odds_draw') or 3.2
-        o_a = features.get('odds_away') or 2.8
-        market_probs = {"HOME": 1.0/o_h, "DRAW": 1.0/o_d, "AWAY": 1.0/o_a}
-        market_prob = market_probs.get(pred_label, 0.33)
-        
-        value_bet = model_prob > (market_prob * 1.05)
+        # Sans vraies cotes : pas de value bet (choix de Ben, 16/12/2026)
+        from api.lib.bankroll import has_real_odds
+        o_h = features.get('odds_home')
+        o_d = features.get('odds_draw')
+        o_a = features.get('odds_away')
+        if has_real_odds(o_h, o_d, o_a):
+            market_probs = {"HOME": 1.0/float(o_h), "DRAW": 1.0/float(o_d), "AWAY": 1.0/float(o_a)}
+            market_prob = market_probs.get(pred_label)
+            value_bet = market_prob is not None and model_prob > (market_prob * 1.05)
+        else:
+            value_bet = False
 
         prediction = {
             "match_id": match_id, # C'est maintenant l'ID entier de la DB

@@ -289,7 +289,7 @@ export function MatchDetailClient({ matchId, initialData }: MatchDetailClientPro
               awayTeam={detail.away}
               league={detail.competition}
               prediction={detail.prediction}
-              odds={undefined}
+              odds={detail.odds}
             />
             <button
               type="button"
