@@ -1,0 +1,5 @@
+# Paquet unique (pas de monorepo) : ce fichier sert aux réglages pnpm.
+# @sentry/cli : son script d'installation télécharge un binaire, inutile
+# ici (next.config.mjs n'envoie pas de source maps à Sentry).
+ignoredBuiltDependencies:
+  - '@sentry/cli'
