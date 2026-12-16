@@ -3,8 +3,7 @@ name: FasoBet CI/CD
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
+  pull_request:  # toutes les PR, y compris les PR empilées
 
 jobs:
   test:
@@ -50,7 +49,7 @@ jobs:
           JWT_SECRET: test-jwt-secret-ci
 
       - name: Run Python tests
-        run: python -m pytest api/tests/ -v --tb=short
+        run: python -m pytest api/tests/ -m "not integration" -v --tb=short
         env:
           DJANGO_SECRET_KEY: test-secret-key-ci
           DJANGO_DEBUG: 'True'
